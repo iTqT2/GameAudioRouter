@@ -8,6 +8,7 @@ class SettingsForm : Form
 {
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     const string RunName = "GameAudioRouter";
+    const string ApprovedKey = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
 
     readonly Settings _settings;
     readonly Theme _t;
@@ -110,7 +111,9 @@ class SettingsForm : Form
 
         LoadDevices();
         RefreshGames();
-        _startup.Checked = Registry.CurrentUser.OpenSubKey(RunKey)?.GetValue(RunName) != null;
+        _startup.Checked = Registry.CurrentUser.OpenSubKey(RunKey)?.GetValue(RunName) != null
+            && Registry.CurrentUser.OpenSubKey(ApprovedKey)?.GetValue(RunName) is byte[] { Length: > 0 } state
+            && state[0] % 2 == 0; // odd = disabled in Task Manager
 
         _devices.SelectedIndexChanged += (_, _) =>
         {
@@ -246,8 +249,18 @@ class SettingsForm : Form
     static void SetStartup(bool enabled)
     {
         using var key = Registry.CurrentUser.CreateSubKey(RunKey);
-        if (enabled) key.SetValue(RunName, $"\"{Environment.ProcessPath}\"");
-        else key.DeleteValue(RunName, false);
+        // Windows only launches Run entries marked enabled here (same value Task Manager writes).
+        using var approved = Registry.CurrentUser.CreateSubKey(ApprovedKey);
+        if (enabled)
+        {
+            key.SetValue(RunName, $"\"{Environment.ProcessPath}\"");
+            approved.SetValue(RunName, new byte[] { 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }, RegistryValueKind.Binary);
+        }
+        else
+        {
+            key.DeleteValue(RunName, false);
+            approved.DeleteValue(RunName, false);
+        }
     }
 }
 
